@@ -390,7 +390,7 @@ export default function SpielSeite() {
   }
 
   function ermittleSieger(): string | null {
-    if (setupModus) return null
+    if (!game || setupModus) return null
     if (isDarts) {
       return game.players.find(p => dartsRest(p) === 0) ?? null
     }
