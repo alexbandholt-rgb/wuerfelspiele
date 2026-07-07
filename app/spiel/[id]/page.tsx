@@ -70,14 +70,6 @@ const REGELN: Record<string, { titel: string; abschnitte: { titel: string; text:
       { titel: "Untere Sektion", text: "Dreierpasch (3 gleiche, Summe aller): max. 30 · Viererpasch (4 gleiche, Summe aller): max. 30 · Full House (3+2 gleiche): 25 · Kleine Straße (4 aufeinander): 30 · Große Straße (5 aufeinander): 40 · Kniffel (5 gleiche): 50 · Chance (Summe aller): max. 30" },
     ]
   },
-  yatzy: {
-    titel: "Yatzy – Spielregeln",
-    abschnitte: [
-      { titel: "Unterschied zu Kniffel", text: "Yatzy ist die skandinavische Variante. Die Regeln sind nahezu identisch zu Kniffel. Der Name 'Yatzy' steht fuer 5 gleiche Wuerfel (entspricht dem Kniffel)." },
-      { titel: "Ablauf", text: "Pro Zug bis zu 3 Würfe. Beliebige Würfel können nach jedem Wurf beiseitegelegt werden." },
-      { titel: "Bonus", text: "Bei ≥ 63 Punkten in der oberen Sektion gibt es 35 Punkte Bonus." },
-    ]
-  },
   maexchen: {
     titel: "Mäxchen – Spielregeln",
     abschnitte: [
@@ -274,7 +266,7 @@ export default function SpielSeite() {
   const obenFelder = felder.filter(f => f.group === "oben")
   const untenFelder = felder.filter(f => f.group === "unten" || f.group === "runden" || f.group === "info")
 
-  const spielName = { kniffel: "Kniffel 🎲", yatzy: "Yatzy 🎯", maexchen: "Mäxchen 🎰", darts: "Darts 🎳", phase10: "Phase 10 🃏" }[game.type] ?? game.type
+  const spielName = { kniffel: "Kniffel 🎲", maexchen: "Mäxchen 🎰", darts: "Darts 🎳", phase10: "Phase 10 🃏" }[game.type] ?? game.type
 
   function dartsStartWert() {
     return scores.find(s => s.player === "__game__" && s.field === "start")?.value ?? null

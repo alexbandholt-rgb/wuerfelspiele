@@ -5,7 +5,6 @@ import { supabase } from "../lib/supabase"
 
 const SPIELE = [
   { id: "kniffel", name: "Kniffel", emoji: "🎲", beschreibung: "Klassiker mit 13 Würfelkombinationen" },
-  { id: "yatzy", name: "Yatzy", emoji: "🎯", beschreibung: "Skandinavische Variante von Kniffel" },
   { id: "maexchen", name: "Mäxchen", emoji: "🎰", beschreibung: "Bluffen & Runden überleben" },
   { id: "darts", name: "Darts", emoji: "🎳", beschreibung: "301 / 501 — wer zuerst auf 0 kommt" },
   { id: "phase10", name: "Phase 10", emoji: "🃏", beschreibung: "Wer zuerst alle 10 Phasen schafft" },
