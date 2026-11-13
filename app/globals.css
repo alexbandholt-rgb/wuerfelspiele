@@ -39,3 +39,75 @@ body {
   color: var(--text);
   font-family: system-ui, sans-serif;
 }
+
+.qwixx-shell { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.qwixx-card { background: #dededb; border: 1px solid #c5c5c1; border-radius: 13px; box-shadow: 0 8px 30px rgba(45, 35, 20, .08); }
+.qwixx-topline { display: flex; justify-content: space-between; align-items: center; padding: 4px 2px; }
+.qwixx-topline div { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); }
+.qwixx-topline strong { font-size: 18px; color: var(--text); }
+.qwixx-topline button { border: 0; background: none; color: var(--primary); font-weight: 650; cursor: pointer; }
+.qwixx-topline > span { font-size: 12px; color: var(--muted); font-weight: 650; }
+.qwixx-players { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+.qwixx-players > span { flex: 0 0 auto; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.qwixx-players > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.qwixx-players strong { padding: 5px 9px; border-radius: 999px; background: #f1f1ef; color: var(--text); font-size: 12px; }
+.qwixx-players strong.current { background: #e8f6ed; color: #226740; }
+.qwixx-logo { font-size: 25px; letter-spacing: -1px; font-weight: 950; font-style: italic; color: #2d3748; }
+.qwixx-identify { padding: 28px 20px; text-align: center; }
+.qwixx-identify h2 { font-size: 21px; margin-top: 12px; }
+.qwixx-identify p { color: var(--muted); font-size: 14px; margin: 5px 0 20px; }
+.qwixx-identify a { display: block; border-radius: 12px; padding: 14px; background: var(--primary); color: white; font-weight: 750; text-decoration: none; }
+.qwixx-player-list { display: grid; gap: 10px; }
+.qwixx-player-list button, .qwixx-standings-button { border: 0; border-radius: 12px; padding: 14px; background: var(--primary); color: white; font-weight: 750; font-size: 15px; cursor: pointer; }
+.qwixx-sheet { padding: 14px; overflow: hidden; border: 3px solid #c7c7c3; }
+.qwixx-sheet-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 3px 14px; }
+.qwixx-sheet-head > div { display: flex; flex-direction: column; }
+.qwixx-sheet-head small { color: var(--muted); font-size: 11px; font-weight: 500; }
+.qwixx-sheet-head > strong { font-size: 25px; color: var(--primary); }
+.qwixx-rows { display: flex; flex-direction: column; gap: 7px; }
+.qwixx-row { display: grid; grid-template-columns: repeat(11, minmax(30px, 1fr)) 34px; gap: 3px; padding: 5px; background: var(--row); border-radius: 5px; overflow-x: auto; }
+.qwixx-row button { position: relative; min-width: 30px; height: 40px; border: 0; border-radius: 7px; background: rgba(255,255,255,.92); color: var(--row); font-size: 14px; font-weight: 850; cursor: pointer; }
+.qwixx-row button b { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%,-54%) rotate(-9deg); font-size: 35px; line-height: 1; color: var(--row); }
+.qwixx-row button.marked span { opacity: .25; }
+.qwixx-row button.skipped { opacity: .28; text-decoration: line-through; }
+.qwixx-row button:disabled { cursor: not-allowed; }
+.qwixx-lock { min-width: 30px; display: grid; place-items: center; font-size: 17px; filter: grayscale(1); }
+.qwixx-lock.locked { filter: none; }
+.qwixx-score-legend { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin: 12px 3px 4px; }
+.qwixx-score-legend span { min-width: 0; padding: 4px 1px; border: 1px solid #777; border-radius: 4px; background: #eee; text-align: center; font-size: 9px; line-height: 1.05; }
+.qwixx-score-legend b { display: block; font-size: 8px; }
+.qwixx-confirm { display: flex; gap: 6px; align-items: center; padding: 8px 3px 3px; font-size: 12px; }
+.qwixx-confirm span { flex: 1; }
+.qwixx-confirm button { border: 0; padding: 7px 9px; border-radius: 8px; cursor: pointer; font-weight: 700; }
+.qwixx-confirm button:first-of-type { background: var(--primary); color: white; }
+.qwixx-penalties { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 12px 4px 2px; border-top: 1px solid var(--border); }
+.qwixx-penalties > div:first-child { display: flex; flex-direction: column; font-size: 14px; }
+.qwixx-penalties small { font-size: 11px; color: var(--muted); }
+.qwixx-penalty-boxes { display: flex; gap: 7px; }
+.qwixx-penalty-boxes button { width: 37px; height: 37px; border-radius: 8px; border: 2px solid #bbb; background: white; font-size: 28px; line-height: 1; color: #c53b3b; cursor: pointer; }
+.qwixx-penalty-boxes button.active { border-color: #c53b3b; background: #fff3f3; }
+.qwixx-total-row { display: flex; justify-content: flex-end; align-items: center; gap: 5px; padding: 12px 3px 2px; }
+.qwixx-total-row span { width: 40px; height: 32px; display: grid; place-items: center; border: 3px solid var(--row); border-radius: 6px; background: #eee; font-weight: 850; }
+.qwixx-total-row .penalty-total { --row: #777; }
+.qwixx-total-row strong { min-width: 54px; height: 36px; display: grid; place-items: center; border: 3px solid #222; border-radius: 7px; background: #f4f4f2; font-size: 19px; }
+.qwixx-total-row i { font-style: normal; font-weight: 900; }
+.qwixx-hint, .qwixx-live { text-align: center; font-size: 11px; color: var(--muted); margin-top: 11px; }
+.qwixx-live { color: #32905a; margin: 0; }
+.qwixx-standings-button { width: 100%; background: #fff; color: var(--primary); border: 1.5px solid var(--border); }
+.qwixx-standings { padding: 8px 16px; }
+.qwixx-standings div { display: flex; justify-content: space-between; padding: 10px 2px; border-bottom: 1px solid #eee; }
+.qwixx-standings div:last-child { border-bottom: 0; }
+.qwixx-finished { padding: 12px 14px; border-radius: 12px; background: #e8f6ed; color: #226740; font-weight: 750; font-size: 14px; text-align: center; }
+
+@media (max-width: 540px) {
+  .qwixx-sheet { padding: 10px 6px; margin-left: -10px; margin-right: -10px; border-radius: 14px; }
+  .qwixx-row { grid-template-columns: repeat(11, minmax(25px, 1fr)) 27px; gap: 2px; padding: 4px 3px; }
+  .qwixx-row button { min-width: 25px; height: 37px; padding: 0; font-size: 12px; }
+  .qwixx-lock { min-width: 25px; font-size: 14px; }
+  .qwixx-score-legend { gap: 1px; }
+  .qwixx-score-legend span { font-size: 8px; }
+  .qwixx-total-row { gap: 3px; }
+  .qwixx-total-row span { width: 33px; height: 29px; }
+  .qwixx-penalty-boxes { gap: 5px; }
+  .qwixx-penalty-boxes button { width: 34px; height: 34px; }
+}

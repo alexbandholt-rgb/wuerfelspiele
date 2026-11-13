@@ -2,17 +2,25 @@
 import { useEffect, useRef, useState } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { supabase } from "../../../lib/supabase"
+import QwixxBoard, { qwixxGameFinished, qwixxTotal } from "./QwixxBoard"
 
 type Game = { id: string; type: string; players: string[] }
+
+function generateId() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+  return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join("")
+}
 type Score = { player: string; field: string; value: number | null }
 
-const KNIFFEL_FELDER = [
-  { id: "einser", label: "Einser", group: "oben", max: 5 },
-  { id: "zweier", label: "Zweier", group: "oben", max: 10 },
-  { id: "dreier", label: "Dreier", group: "oben", max: 15 },
-  { id: "vierer", label: "Vierer", group: "oben", max: 20 },
-  { id: "fuenfer", label: "Fünfer", group: "oben", max: 25 },
-  { id: "sechser", label: "Sechser", group: "oben", max: 30 },
+type Feld = { id: string; label: string; group: string; max: number; wert?: number }
+
+const KNIFFEL_FELDER: Feld[] = [
+  { id: "einser", label: "Einser", group: "oben", max: 5, wert: 1 },
+  { id: "zweier", label: "Zweier", group: "oben", max: 10, wert: 2 },
+  { id: "dreier", label: "Dreier", group: "oben", max: 15, wert: 3 },
+  { id: "vierer", label: "Vierer", group: "oben", max: 20, wert: 4 },
+  { id: "fuenfer", label: "Fünfer", group: "oben", max: 25, wert: 5 },
+  { id: "sechser", label: "Sechser", group: "oben", max: 30, wert: 6 },
   { id: "dreierpasch", label: "Dreierpasch", group: "unten", max: 30 },
   { id: "viererpasch", label: "Viererpasch", group: "unten", max: 30 },
   { id: "fullhouse", label: "Full House", group: "unten", max: 25 },
@@ -22,7 +30,10 @@ const KNIFFEL_FELDER = [
   { id: "chance", label: "Chance", group: "unten", max: 30 },
 ]
 
-const MAEXCHEN_FELDER = [
+// Felder mit fixem Punktewert — hier wird nur abgehakt, ob erreicht (Punkte = max) oder nicht (0)
+const FIX_FELDER = ["fullhouse", "kleinestrasse", "grossestrasse", "kniffel"]
+
+const MAEXCHEN_FELDER: Feld[] = [
   { id: "r1", label: "Runde 1", group: "runden", max: 99 },
   { id: "r2", label: "Runde 2", group: "runden", max: 99 },
   { id: "r3", label: "Runde 3", group: "runden", max: 99 },
@@ -33,7 +44,7 @@ const MAEXCHEN_FELDER = [
   { id: "r8", label: "Runde 8", group: "runden", max: 99 },
 ]
 
-const DARTS_FELDER = [
+const DARTS_FELDER: Feld[] = [
   { id: "start", label: "Start (301/501)", group: "info", max: 501 },
   { id: "r1", label: "Runde 1", group: "runden", max: 180 },
   { id: "r2", label: "Runde 2", group: "runden", max: 180 },
@@ -97,6 +108,16 @@ const REGELN: Record<string, { titel: string; abschnitte: { titel: string; text:
       { titel: "Gewinner", text: "Wer zuerst exakt auf 0 kommt (mit Double Out), gewinnt die Runde." },
     ]
   },
+  qwixx: {
+    titel: "Qwixx – Spielregeln",
+    abschnitte: [
+      { titel: "Ziel", text: "Kreuze in jeder Farbreihe möglichst viele Zahlen an. Je mehr Kreuze eine Reihe hat, desto mehr Punkte bringt sie." },
+      { titel: "Von links nach rechts", text: "Du darfst Zahlen überspringen, aber danach nie wieder zu ihnen zurück. Rot und Gelb steigen von 2 bis 12, Grün und Blau fallen von 12 bis 2." },
+      { titel: "Jeder Wurf", text: "Zuerst dürfen alle die Summe der beiden weißen Würfel in einer beliebigen offenen Reihe nutzen. Danach darf nur die aktive Person einen weißen plus einen passenden farbigen Würfel nutzen." },
+      { titel: "Reihe schließen", text: "Die letzte Zahl darfst du erst mit mindestens fünf früheren Kreuzen markieren. Dann zählt das Schloss als zusätzliches Kreuz und die Reihe ist für alle geschlossen." },
+      { titel: "Fehlwurf & Ende", text: "Kann oder will die aktive Person in beiden Aktionen nichts ankreuzen, erhält sie einen Fehlwurf (−5). Das Spiel endet bei vier Fehlwürfen einer Person oder sobald zwei Farbreihen geschlossen sind." },
+    ]
+  },
 }
 
 function getFelder(type: string) {
@@ -149,15 +170,40 @@ export default function SpielSeite() {
   const [phase10Modal, setPhase10Modal] = useState(false)
   const [phase10Step, setPhase10Step] = useState(0)
   const [phase10Eingaben, setPhase10Eingaben] = useState<Record<string, { geschafft: boolean; punkte: string }>>({})
+  const [obenPicker, setObenPicker] = useState<{ player: string; field: string; label: string; basis: number } | null>(null)
+  const [fixPicker, setFixPicker] = useState<{ player: string; field: string; label: string; punkte: number } | null>(null)
+  const [neustartLaden, setNeustartLaden] = useState(false)
+  const [freiGrenzeEingabe, setFreiGrenzeEingabe] = useState("")
 
 
   useEffect(() => {
-    supabase.from("games").select("*").eq("id", id).single().then(({ data }) => {
-      if (data) setGame(data)
-    })
-    supabase.from("scores").select("*").eq("game_id", id).then(({ data }) => {
-      if (data) setScores(data.map(d => ({ player: d.player, field: d.field, value: d.value })))
-    })
+    letzterSieger.current = null
+    setSieger(null)
+  }, [id])
+
+  useEffect(() => {
+    let active = true
+
+    async function syncGame() {
+      const [gameResult, scoreResult] = await Promise.all([
+        supabase.from("games").select("*").eq("id", id).single(),
+        supabase.from("scores").select("player,field,value").eq("game_id", id),
+      ])
+      if (!active) return
+      const loadedScores = scoreResult.data?.map(d => ({ player: d.player, field: d.field, value: d.value }))
+      if (gameResult.data) {
+        const scorePlayers = loadedScores
+          ? [...new Set(loadedScores.map(score => score.player).filter(player => player !== "__game__"))]
+          : []
+        setGame({
+          ...gameResult.data,
+          players: [...new Set([...gameResult.data.players, ...scorePlayers])],
+        })
+      }
+      if (loadedScores) setScores(loadedScores)
+    }
+
+    void syncGame()
 
     const channel = supabase.channel(`game-${id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "scores", filter: `game_id=eq.${id}` },
@@ -169,10 +215,58 @@ export default function SpielSeite() {
             return [...prev, r]
           })
         })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "games", filter: `id=eq.${id}` },
+        payload => {
+          const updated = payload.new as Game
+          setGame(updated)
+        })
       .subscribe()
 
-    return () => { supabase.removeChannel(channel) }
+    // Postgres Changes müssen in Supabase pro Tabelle aktiviert sein. Der kurze
+    // Abgleich hält Lobby und Punktestände auch bei unterbrochenem Realtime aktuell.
+    const syncInterval = window.setInterval(syncGame, 1500)
+    const syncWhenVisible = () => { if (document.visibilityState === "visible") void syncGame() }
+    document.addEventListener("visibilitychange", syncWhenVisible)
+
+    return () => {
+      active = false
+      window.clearInterval(syncInterval)
+      document.removeEventListener("visibilitychange", syncWhenVisible)
+      void supabase.removeChannel(channel)
+    }
   }, [id])
+
+  useEffect(() => {
+    const playerName = searchParams.get("player")?.trim()
+    if (!game || game.type !== "qwixx" || !playerName) return
+    if (game.players.some(name => name.toLocaleLowerCase() === playerName.toLocaleLowerCase())) return
+
+    let active = true
+    async function registerPlayer() {
+      const { data: latest } = await supabase.from("games").select("players").eq("id", id).single()
+      if (!latest || latest.players.some((name: string) => name.toLocaleLowerCase() === playerName!.toLocaleLowerCase())) {
+        if (active && latest) setGame(current => current ? { ...current, players: latest.players } : current)
+        return
+      }
+      if (latest.players.length >= 6) return
+      const players = [...latest.players, playerName!]
+      const { data: updated, error } = await supabase.from("games").update({ players }).eq("id", id).select("players")
+      if (!error && updated?.length === 1 && active) {
+        setGame(current => current ? { ...current, players: updated[0].players } : current)
+      }
+    }
+    void registerPlayer()
+    return () => { active = false }
+  }, [game, id, searchParams])
+
+  useEffect(() => {
+    if (game?.type !== "qwixx") return
+    const nextRound = scores.find(score => score.player === "__game__" && score.field.startsWith("qwixx_next_"))
+    const nextGameId = nextRound?.field.slice("qwixx_next_".length)
+    const playerName = searchParams.get("player")?.trim()
+    if (!nextGameId || !playerName) return
+    router.replace(`/spiel/${nextGameId}?player=${encodeURIComponent(playerName)}`)
+  }, [game?.type, router, scores, searchParams])
 
   useEffect(() => {
     if (!game || setupModus) return
@@ -211,6 +305,17 @@ export default function SpielSeite() {
         )
       }
     }
+    if (!gefunden && game.type === "qwixx" && qwixxGameFinished(scores, game.players)) {
+      gefunden = game.players.reduce((best, p) => qwixxTotal(scores, p) > qwixxTotal(scores, best) ? p : best)
+    }
+    if (!gefunden && game.type === "frei") {
+      const grenze = scores.find(s => s.player === "__game__" && s.field === "frei_grenze")?.value ?? null
+      if (grenze !== null) {
+        gefunden = game.players.find(player => scores
+          .filter(score => score.player === player && score.field.startsWith("frei_"))
+          .reduce((sum, score) => sum + (score.value ?? 0), 0) >= grenze) ?? null
+      }
+    }
     if (gefunden && gefunden !== letzterSieger.current) {
       letzterSieger.current = gefunden
       setSieger(gefunden)
@@ -221,6 +326,21 @@ export default function SpielSeite() {
     return scores.find(s => s.player === player && s.field === field)?.value ?? null
   }
 
+  async function feldWertSetzen(player: string, field: string, val: number) {
+    const existing = scores.find(s => s.player === player && s.field === field)
+    if (existing) {
+      await supabase.from("scores").update({ value: val, updated_at: new Date().toISOString() })
+        .eq("game_id", id).eq("player", player).eq("field", field)
+    } else {
+      await supabase.from("scores").insert({ game_id: id, player, field, value: val })
+    }
+    setScores(prev => {
+      const idx = prev.findIndex(s => s.player === player && s.field === field)
+      if (idx >= 0) { const n = [...prev]; n[idx] = { player, field, value: val }; return n }
+      return [...prev, { player, field, value: val }]
+    })
+  }
+
   async function speichern() {
     if (!editZelle) return
     const val = parseInt(editWert)
@@ -228,22 +348,34 @@ export default function SpielSeite() {
     const { player, field } = editZelle
     if (field === "__darts__") {
       await dartsWurfSpeichern(player, val)
+    } else if (field === "__frei__") {
+      await freiPunkteEintragen(player, val)
     } else {
-      const existing = scores.find(s => s.player === player && s.field === field)
-      if (existing) {
-        await supabase.from("scores").update({ value: val, updated_at: new Date().toISOString() })
-          .eq("game_id", id).eq("player", player).eq("field", field)
-      } else {
-        await supabase.from("scores").insert({ game_id: id, player, field, value: val })
-      }
-      setScores(prev => {
-        const idx = prev.findIndex(s => s.player === player && s.field === field)
-        if (idx >= 0) { const n = [...prev]; n[idx] = { player, field, value: val }; return n }
-        return [...prev, { player, field, value: val }]
-      })
+      await feldWertSetzen(player, field, val)
     }
     setEditZelle(null)
     setEditWert("")
+  }
+
+  async function neustart() {
+    if (!game) return
+    setNeustartLaden(true)
+    const neueId = generateId()
+    const { error } = await supabase.from("games").insert({ id: neueId, type: game.type, players: game.players })
+    if (error) { setNeustartLaden(false); return }
+    if (game.type === "qwixx") {
+      const { error: signalError } = await supabase.from("scores").insert({
+        game_id: id,
+        player: "__game__",
+        field: `qwixx_next_${neueId}`,
+        value: 1,
+      })
+      if (signalError) { setNeustartLaden(false); return }
+      const playerName = searchParams.get("player")?.trim()
+      if (playerName) router.replace(`/spiel/${neueId}?player=${encodeURIComponent(playerName)}`)
+      return
+    }
+    router.push(`/spiel/${neueId}?setup=1`)
   }
 
   async function idKopieren() {
@@ -263,10 +395,38 @@ export default function SpielSeite() {
   const isDarts = game.type === "darts"
   const isMaexchen = game.type === "maexchen"
   const isPhase10 = game.type === "phase10"
+  const isQwixx = game.type === "qwixx"
+  const isFrei = game.type === "frei"
   const obenFelder = felder.filter(f => f.group === "oben")
   const untenFelder = felder.filter(f => f.group === "unten" || f.group === "runden" || f.group === "info")
 
-  const spielName = { kniffel: "Kniffel 🎲", maexchen: "Mäxchen 🎰", darts: "Darts 🎳", phase10: "Phase 10 🃏" }[game.type] ?? game.type
+  const spielName = { frei: "Freies Spiel 🔢", qwixx: "Qwixx ❌", kniffel: "Kniffel 🎲", maexchen: "Mäxchen 🎰", darts: "Darts 🎳", phase10: "Phase 10 🃏" }[game.type] ?? game.type
+
+  function freiGrenze() {
+    return scores.find(s => s.player === "__game__" && s.field === "frei_grenze")?.value ?? null
+  }
+  function freiEintraege(player: string) {
+    return scores.filter(s => s.player === player && s.field.startsWith("frei_")).sort((a, b) => a.field.localeCompare(b.field))
+  }
+  function freiGesamt(player: string) {
+    return freiEintraege(player).reduce((sum, score) => sum + (score.value ?? 0), 0)
+  }
+  async function freiGrenzeSetzen(wert: number) {
+    await feldWertSetzen("__game__", "frei_grenze", wert)
+  }
+  async function freiPunkteEintragen(player: string, wert: number) {
+    const eintraege = freiEintraege(player)
+    const field = `frei_${String(eintraege.length + 1).padStart(4, "0")}`
+    await supabase.from("scores").insert({ game_id: id, player, field, value: wert })
+    setScores(prev => [...prev, { player, field, value: wert }])
+  }
+  async function freiLetztenEntfernen(player: string) {
+    const eintraege = freiEintraege(player)
+    const letzter = eintraege.at(-1)
+    if (!letzter) return
+    await supabase.from("scores").delete().eq("game_id", id).eq("player", player).eq("field", letzter.field)
+    setScores(prev => prev.filter(score => !(score.player === player && score.field === letzter.field)))
+  }
 
   function dartsStartWert() {
     return scores.find(s => s.player === "__game__" && s.field === "start")?.value ?? null
@@ -378,6 +538,11 @@ export default function SpielSeite() {
     setNeuSpieler("")
   }
   async function spielStarten() {
+    if (isFrei) {
+      const grenze = Number.parseInt(freiGrenzeEingabe, 10)
+      if (!Number.isFinite(grenze) || grenze <= 0) return
+      await freiGrenzeSetzen(grenze)
+    }
     router.push(`/spiel/${id}`)
   }
 
@@ -487,9 +652,20 @@ export default function SpielSeite() {
             </div>
           )}
 
+          {isFrei && (
+            <div style={{ backgroundColor: "var(--card)", borderRadius: "16px", padding: "20px", boxShadow: "0 1px 4px rgba(0,0,0,0.06)", marginBottom: "16px" }}>
+              <h2 style={{ fontSize: "16px", fontWeight: 700, marginBottom: "4px" }}>Zielpunktzahl</h2>
+              <p style={{ fontSize: "13px", color: "var(--muted)", marginBottom: "14px" }}>Wer diese Grenze zuerst erreicht, gewinnt.</p>
+              <input value={freiGrenzeEingabe} onChange={event => setFreiGrenzeEingabe(event.target.value.replace(/\D/g, ""))}
+                type="text" inputMode="numeric" pattern="[0-9]*" placeholder="Grenze eingeben"
+                style={{ width: "100%", padding: "14px", fontSize: "20px", textAlign: "center", fontWeight: 700, border: "2px solid var(--primary)", borderRadius: "12px", outline: "none", boxSizing: "border-box" }} />
+            </div>
+          )}
+
           {(() => {
-            const gesperrt = (isDarts && dartsStartWert() === null) || (isMaexchen && maexchenMaxStriche() === null)
-            const hinweis = isDarts ? "Bitte zuerst Startwert wählen" : "Bitte zuerst Striche-Limit wählen"
+            const freiGrenzeUngueltig = isFrei && (!freiGrenzeEingabe || Number.parseInt(freiGrenzeEingabe, 10) <= 0)
+            const gesperrt = (isDarts && dartsStartWert() === null) || (isMaexchen && maexchenMaxStriche() === null) || freiGrenzeUngueltig
+            const hinweis = isDarts ? "Bitte zuerst Startwert wählen" : isMaexchen ? "Bitte zuerst Striche-Limit wählen" : "Bitte zuerst eine Zielpunktzahl eingeben"
             return (
               <>
                 <button onClick={spielStarten} disabled={gesperrt}
@@ -500,6 +676,37 @@ export default function SpielSeite() {
               </>
             )
           })()}
+        </div>
+      )}
+
+      {/* Darts Ansicht */}
+      {isQwixx && !setupModus && <QwixxBoard gameId={id} playerName={searchParams.get("player") ?? ""} players={game.players} scores={scores} setScores={setScores} />}
+
+      {/* Freies Spiel */}
+      {isFrei && !setupModus && (
+        <div style={{ maxWidth: "520px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div style={{ textAlign: "center", color: "var(--muted)", fontSize: "13px" }}>Ziel: <strong style={{ color: "var(--primary)" }}>{freiGrenze()} Punkte</strong></div>
+          {game.players.map(player => {
+            const gesamt = freiGesamt(player)
+            const eintraege = freiEintraege(player)
+            const gewonnen = freiGrenze() !== null && gesamt >= freiGrenze()!
+            return (
+              <section key={player} style={{ backgroundColor: "var(--card)", borderRadius: "16px", padding: "20px", border: gewonnen ? "2px solid #16a34a" : "1.5px solid var(--border)", boxShadow: "0 1px 4px rgba(0,0,0,.06)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+                  <div><strong style={{ fontSize: "17px" }}>{player}</strong>{gewonnen && <p style={{ color: "#16a34a", fontSize: "13px", fontWeight: 700 }}>🏆 Ziel erreicht</p>}</div>
+                  <strong style={{ fontSize: "38px", color: gewonnen ? "#16a34a" : "var(--primary)" }}>{gesamt}</strong>
+                </div>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button onClick={() => { setEditZelle({ player, field: "__frei__" }); setEditWert("") }} disabled={gewonnen}
+                    style={{ flex: 1, padding: "13px", backgroundColor: "var(--primary)", color: "#fff", border: "none", borderRadius: "10px", fontSize: "15px", fontWeight: 700, cursor: gewonnen ? "default" : "pointer", opacity: gewonnen ? .45 : 1 }}>Punkte eintragen</button>
+                  {eintraege.length > 0 && <button onClick={() => freiLetztenEntfernen(player)} aria-label={`Letzte Eingabe von ${player} zurücknehmen`}
+                    style={{ padding: "13px 16px", backgroundColor: "#fff", border: "1.5px solid var(--border)", borderRadius: "10px", fontSize: "16px", cursor: "pointer" }}>↩</button>}
+                </div>
+                {eintraege.length > 0 && <p style={{ marginTop: "10px", color: "var(--muted)", fontSize: "12px" }}>Letzte Eingabe: +{eintraege.at(-1)?.value}</p>}
+              </section>
+            )
+          })}
+          <p style={{ textAlign: "center", fontSize: "12px", color: "var(--muted)" }}>Änderungen sind sofort für alle sichtbar</p>
         </div>
       )}
 
@@ -661,7 +868,7 @@ export default function SpielSeite() {
       )}
 
       {/* Tabelle (Kniffel / Yatzy) */}
-      {!isDarts && !isMaexchen && !isPhase10 && !setupModus && (
+      {!isDarts && !isMaexchen && !isPhase10 && !isQwixx && !isFrei && !setupModus && (
       <div style={{ maxWidth: "900px", margin: "0 auto", overflowX: "auto" }}>
         <table style={{ width: "100%", minWidth: `${160 + game.players.length * 90}px`, borderCollapse: "collapse", backgroundColor: "var(--card)", borderRadius: "16px", overflow: "hidden", boxShadow: "0 1px 4px rgba(0,0,0,0.06)" }}>
           <thead>
@@ -681,7 +888,7 @@ export default function SpielSeite() {
                   const val = getWert(p, feld.id)
                   return (
                     <td key={p} style={{ padding: "6px", textAlign: "center", borderBottom: "1px solid var(--border)" }}>
-                      <button onClick={() => { setEditZelle({ player: p, field: feld.id }); setEditWert(val?.toString() ?? "") }}
+                      <button onClick={() => setObenPicker({ player: p, field: feld.id, label: feld.label, basis: feld.wert ?? 1 })}
                         style={{ minWidth: "50px", padding: "6px 10px", backgroundColor: val !== null ? "var(--primary-light)" : "transparent", border: val !== null ? "none" : "1.5px dashed var(--border)", borderRadius: "8px", cursor: "pointer", fontSize: "15px", fontWeight: 600, color: val !== null ? "var(--primary)" : "var(--muted)" }}>
                         {val !== null ? val : "—"}
                       </button>
@@ -719,9 +926,13 @@ export default function SpielSeite() {
                 <td style={{ padding: "10px 16px", fontSize: "14px", color: "var(--text)", fontWeight: 500, borderBottom: "1px solid var(--border)" }}>{feld.label}</td>
                 {game.players.map(p => {
                   const val = getWert(p, feld.id)
+                  const istFix = isKniffel && FIX_FELDER.includes(feld.id)
                   return (
                     <td key={p} style={{ padding: "6px", textAlign: "center", borderBottom: "1px solid var(--border)" }}>
-                      <button onClick={() => { setEditZelle({ player: p, field: feld.id }); setEditWert(val?.toString() ?? "") }}
+                      <button onClick={() => {
+                        if (istFix) setFixPicker({ player: p, field: feld.id, label: feld.label, punkte: feld.max })
+                        else { setEditZelle({ player: p, field: feld.id }); setEditWert(val?.toString() ?? "") }
+                      }}
                         style={{ minWidth: "50px", padding: "6px 10px", backgroundColor: val !== null ? "var(--primary-light)" : "transparent", border: val !== null ? "none" : "1.5px dashed var(--border)", borderRadius: "8px", cursor: "pointer", fontSize: "15px", fontWeight: 600, color: val !== null ? "var(--primary)" : "var(--muted)" }}>
                         {val !== null ? val : "—"}
                       </button>
@@ -782,9 +993,14 @@ export default function SpielSeite() {
             <div style={{ fontSize: "64px", marginBottom: "8px" }}>🏆</div>
             <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "1px", marginBottom: "8px" }}>Gewinner</p>
             <h2 style={{ fontSize: "36px", fontWeight: 800, color: "var(--primary)", marginBottom: "24px" }}>{sieger}</h2>
-            <button onClick={() => setSieger(null)} style={{ padding: "12px 28px", backgroundColor: "var(--primary)", color: "#fff", border: "none", borderRadius: "12px", fontSize: "16px", fontWeight: 600, cursor: "pointer" }}>
-              🎉 Weiter
-            </button>
+            <div style={{ display: "flex", gap: "10px" }}>
+              <button onClick={() => setSieger(null)} style={{ flex: 1, padding: "12px 20px", backgroundColor: "#fff", color: "var(--text)", border: "1.5px solid var(--border)", borderRadius: "12px", fontSize: "15px", fontWeight: 600, cursor: "pointer" }}>
+                🎉 Weiter
+              </button>
+              <button onClick={neustart} disabled={neustartLaden} style={{ flex: 1, padding: "12px 20px", backgroundColor: "var(--primary)", color: "#fff", border: "none", borderRadius: "12px", fontSize: "15px", fontWeight: 600, cursor: "pointer", opacity: neustartLaden ? 0.6 : 1 }}>
+                {neustartLaden ? "…" : "🔄 Nochmal spielen"}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -816,7 +1032,7 @@ export default function SpielSeite() {
 
               <p style={{ fontSize: "14px", fontWeight: 600, marginBottom: "8px" }}>Strafpunkte</p>
               <input value={eingabe.punkte} onChange={e => setPhase10Eingaben(prev => ({ ...prev, [spieler]: { ...eingabe, punkte: e.target.value } }))}
-                type="number" placeholder="0" min="0" autoFocus
+                type="text" inputMode="numeric" pattern="[0-9]*" placeholder="0" autoFocus
                 style={{ width: "100%", padding: "12px", fontSize: "20px", textAlign: "center", fontWeight: 700, border: "1.5px solid var(--border)", borderRadius: "10px", outline: "none", boxSizing: "border-box", marginBottom: "16px" }} />
 
               <div style={{ display: "flex", gap: "10px" }}>
@@ -840,19 +1056,65 @@ export default function SpielSeite() {
         )
       })()}
 
+      {/* Oben-Picker (Einser–Sechser): Vielfache antippen statt eintippen */}
+      {obenPicker && (
+        <div onClick={() => setObenPicker(null)} style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.3)", zIndex: 50, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+          <div onClick={e => e.stopPropagation()} style={{ backgroundColor: "#fff", width: "100%", maxWidth: "400px", borderRadius: "20px 20px 0 0", padding: "24px" }}>
+            <p style={{ fontSize: "16px", fontWeight: 600, marginBottom: "4px" }}>{obenPicker.label} — {obenPicker.player}</p>
+            <p style={{ fontSize: "13px", color: "var(--muted)", marginBottom: "16px" }}>Wie oft gewürfelt?</p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px", marginBottom: "12px" }}>
+              {[1, 2, 3, 4, 5, 6].map(n => {
+                const wert = n * obenPicker.basis
+                return (
+                  <button key={n} onClick={async () => { await feldWertSetzen(obenPicker.player, obenPicker.field, wert); setObenPicker(null) }}
+                    style={{ padding: "18px 8px", backgroundColor: "var(--primary-light)", border: "none", borderRadius: "12px", fontSize: "20px", fontWeight: 700, color: "var(--primary)", cursor: "pointer" }}>
+                    {wert}
+                  </button>
+                )
+              })}
+            </div>
+            <button onClick={async () => { await feldWertSetzen(obenPicker.player, obenPicker.field, 0); setObenPicker(null) }}
+              style={{ width: "100%", padding: "12px", backgroundColor: "#fff", border: "1.5px solid var(--border)", borderRadius: "10px", fontSize: "14px", fontWeight: 600, color: "var(--muted)", cursor: "pointer", marginBottom: "10px" }}>
+              0 — Streichen
+            </button>
+            <button onClick={() => setObenPicker(null)} style={{ width: "100%", padding: "10px", background: "none", border: "none", fontSize: "14px", color: "var(--muted)", cursor: "pointer" }}>Abbrechen</button>
+          </div>
+        </div>
+      )}
+
+      {/* Fix-Picker (Full House, Kleine/Große Straße, Kniffel): nur abhaken */}
+      {fixPicker && (
+        <div onClick={() => setFixPicker(null)} style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.3)", zIndex: 50, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+          <div onClick={e => e.stopPropagation()} style={{ backgroundColor: "#fff", width: "100%", maxWidth: "400px", borderRadius: "20px 20px 0 0", padding: "24px" }}>
+            <p style={{ fontSize: "16px", fontWeight: 600, marginBottom: "16px" }}>{fixPicker.label} — {fixPicker.player}</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <button onClick={async () => { await feldWertSetzen(fixPicker.player, fixPicker.field, fixPicker.punkte); setFixPicker(null) }}
+                style={{ padding: "16px", backgroundColor: "var(--primary)", color: "#fff", border: "none", borderRadius: "12px", fontSize: "16px", fontWeight: 700, cursor: "pointer" }}>
+                ✓ Erreicht — {fixPicker.punkte} Punkte
+              </button>
+              <button onClick={async () => { await feldWertSetzen(fixPicker.player, fixPicker.field, 0); setFixPicker(null) }}
+                style={{ padding: "16px", backgroundColor: "#fff", border: "1.5px solid var(--border)", borderRadius: "12px", fontSize: "16px", fontWeight: 600, color: "var(--text)", cursor: "pointer" }}>
+                ✗ Nicht erreicht — 0 Punkte
+              </button>
+            </div>
+            <button onClick={() => setFixPicker(null)} style={{ width: "100%", padding: "10px", background: "none", border: "none", fontSize: "14px", color: "var(--muted)", cursor: "pointer", marginTop: "10px" }}>Abbrechen</button>
+          </div>
+        </div>
+      )}
+
       {/* Edit Modal Overlay */}
       {editZelle && (
         <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.3)", zIndex: 50, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
           <div style={{ backgroundColor: "#fff", width: "100%", maxWidth: "400px", borderRadius: "20px 20px 0 0", padding: "24px" }}>
             <p style={{ fontSize: "16px", fontWeight: 600, marginBottom: "4px" }}>
-              {editZelle.field === "__darts__" ? `Wurf — ${editZelle.player}` : `${felder.find(f => f.id === editZelle.field)?.label} — ${editZelle.player}`}
+              {editZelle.field === "__darts__" ? `Wurf — ${editZelle.player}` : editZelle.field === "__frei__" ? `Punkte — ${editZelle.player}` : `${felder.find(f => f.id === editZelle.field)?.label} — ${editZelle.player}`}
             </p>
             <p style={{ fontSize: "13px", color: "var(--muted)", marginBottom: "16px" }}>
-              {editZelle.field === "__darts__" ? "Erzielte Punkte dieses Wurfs" : "Punkte eintragen"}
+              {editZelle.field === "__darts__" ? "Erzielte Punkte dieses Wurfs" : editZelle.field === "__frei__" ? "Erzielte Punkte manuell eingeben" : "Punkte eintragen"}
             </p>
-            <input autoFocus value={editWert} onChange={e => setEditWert(e.target.value)}
+            <input autoFocus value={editWert} onChange={e => setEditWert(e.target.value.replace(/\D/g, ""))}
               onKeyDown={e => e.key === "Enter" && speichern()}
-              type="number" placeholder="0"
+              type="text" inputMode="numeric" pattern="[0-9]*" placeholder="0"
               style={{ width: "100%", padding: "14px", fontSize: "24px", textAlign: "center", fontWeight: 700, border: "2px solid var(--primary)", borderRadius: "12px", outline: "none", boxSizing: "border-box" }} />
             <div style={{ display: "flex", gap: "10px", marginTop: "16px" }}>
               <button onClick={() => setEditZelle(null)} style={{ flex: 1, padding: "12px", border: "1.5px solid var(--border)", borderRadius: "10px", backgroundColor: "#fff", fontSize: "15px", cursor: "pointer" }}>Abbrechen</button>
